@@ -1,0 +1,11 @@
+version = 0.1
+
+[default.deploy.parameters]
+stack_name = "serverless-file-uploader"
+resolve_s3 = true
+s3_prefix = "serverless-file-uploader"
+region = "us-east-1"
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+parameter_overrides = "BucketName=\"serverless-file-uploader-bucket-raviteja\""
+image_repositories = []

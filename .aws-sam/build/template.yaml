@@ -1,0 +1,111 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Serverless File Uploader - Phase 1 (no S3 event)
+Parameters:
+  BucketName:
+    Type: String
+    Default: serverless-file-uploader-bucket
+Globals:
+  Function:
+    Timeout: 30
+    Runtime: nodejs20.x
+    MemorySize: 512
+    Environment:
+      Variables:
+        BUCKET_NAME:
+          Ref: BucketName
+        TABLE_NAME:
+          Ref: FileMetadataTable
+Resources:
+  FileStorageBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName:
+        Ref: BucketName
+      CorsConfiguration:
+        CorsRules:
+        - AllowedHeaders:
+          - '*'
+          AllowedMethods:
+          - GET
+          - PUT
+          - POST
+          - HEAD
+          AllowedOrigins:
+          - '*'
+          MaxAge: 3000
+  FileMetadataTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: FileMetadata
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+      - AttributeName: fileId
+        AttributeType: S
+      KeySchema:
+      - AttributeName: fileId
+        KeyType: HASH
+  FileUploaderAPI:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: prod
+      Cors:
+        AllowMethods: '''GET, POST, OPTIONS'''
+        AllowHeaders: '''*'''
+        AllowOrigin: '''*'''
+  UploadFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: UploadFunction
+      Handler: index.handler
+      Policies:
+      - S3WritePolicy:
+          BucketName:
+            Ref: BucketName
+      - DynamoDBWritePolicy:
+          TableName:
+            Ref: FileMetadataTable
+      Events:
+        UploadAPI:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: FileUploaderAPI
+            Path: /upload
+            Method: POST
+        OptionsAPI:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: FileUploaderAPI
+            Path: /upload
+            Method: OPTIONS
+    Metadata:
+      SamResourceId: UploadFunction
+  FileProcessorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: FileProcessorFunction
+      Handler: processor.handler
+      Policies:
+      - DynamoDBWritePolicy:
+          TableName:
+            Ref: FileMetadataTable
+      Events:
+        S3Event:
+          Type: S3
+          Properties:
+            Bucket:
+              Ref: FileStorageBucket
+            Events: s3:ObjectCreated:*
+            Filter:
+              S3Key:
+                Rules:
+                - Name: prefix
+                  Value: uploads/
+    Metadata:
+      SamResourceId: FileProcessorFunction
+Outputs:
+  ApiEndpoint:
+    Value:
+      Fn::Sub: https://${FileUploaderAPI}.execute-api.${AWS::Region}.amazonaws.com/prod/upload
